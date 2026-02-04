@@ -1,1 +1,75 @@
 // Login Logout Logic
+
+import { Request, Response } from 'express';
+import { User } from '../models/user.model.js';
+import bcrypt from 'bcrypt';
+import jwt from 'jsonwebtoken';
+import config from '../config/config.js';
+
+export const registerUser = async (req: Request, res: Response) => {
+  try {
+    const { email, password } = req.body;
+
+    if (typeof email != 'string' || typeof password != 'string') {
+      res.status(400).json({ message: 'Invalid input' });
+      return;
+    }
+
+    email.trim().toLowerCase();
+    const hashedPassword = await bcrypt.hash(password, 10);
+    const user = await User.create({
+      email: email,
+      password: hashedPassword,
+    });
+    if (user) {
+      res.json({ message: 'Registered Successful' });
+    }
+  } catch {
+    console.log('Signup error ...');
+    return res.status(500).json({
+      message: 'Some error occurred while Signup... please Try Again Later...',
+    });
+  }
+};
+
+export const loginUser = async (req: Request, res: Response) => {
+  if (config.jwtkey === '') {
+    throw new Error('Token is not valid');
+  }
+  try {
+    const { email, password } = req.body;
+    if (typeof email !== 'string' || typeof password !== 'string') {
+      return res.status(400).json({
+        message: 'Invalid input types',
+      });
+    }
+    email.trim().toLowerCase();
+
+    const user = await User.findOne({ email: email });
+    if (!user) {
+      return res.status(403).json({ message: 'Invalid email or password' });
+    }
+
+    const passwordMatched = await bcrypt.compare(password, user.password);
+
+    if (!passwordMatched) {
+      return res.status(403).json({ message: 'Invalid email or password' });
+    }
+
+    const token = jwt.sign({ id: user._id }, config.jwtkey, {
+      expiresIn: '1h',
+    });
+
+    res.header('authorization', token);
+    return res.status(200).json({
+      message: 'User logged in successfully',
+      token,
+    });
+  } catch (err) {
+    console.error('Login error:', err);
+
+    return res.status(500).json({
+      message: 'Some error occurred while signing in, please try again',
+    });
+  }
+};
