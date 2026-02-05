@@ -4,6 +4,7 @@ import cors from 'cors';
 import { Request, Response } from 'express';
 import userRouter from './routes/users.route.js';
 import { connectMongoDB } from './db.js';
+import repoRouter from './routes/repo.route.js';
 
 const app = express();
 
@@ -16,6 +17,7 @@ connectMongoDB(); // MongoDB Connection!
 // Routes!! Here!!
 
 app.use('/api/user', userRouter);
+app.use('/api', repoRouter);
 
 app.get('/', (_req: Request, res: Response) => {
   res.json({ message: 'Backend API' });

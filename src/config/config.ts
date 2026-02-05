@@ -7,6 +7,8 @@ interface Config {
   nodeEnv: string;
   mongoDBURL: string;
   jwtkey: string;
+  githubPat: string;
+  geminiAPI: string;
 }
 
 const config: Config = {
@@ -14,6 +16,8 @@ const config: Config = {
   nodeEnv: process.env.NODE_ENV || 'development',
   mongoDBURL: process.env.MONGODBURL || '',
   jwtkey: process.env.JWTKEY || '',
+  githubPat: process.env.GITHUB_PAT || '',
+  geminiAPI: process.env.GEMINI_API_KEY || ' ',
 };
 
 export default config;
