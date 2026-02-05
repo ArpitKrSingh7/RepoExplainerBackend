@@ -30,6 +30,17 @@ export const analyzeRepo = async (req: Request, res: Response) => {
   const { owner, repo } = info;
   console.log(`Targeting Owner: ${owner}, Repo: ${repo}`);
 
+  const existingProject = await Project.findOne({
+    owner: owner,
+    repoName: repo,
+    userId: req.userID, // Ensure this matches only the current user
+  });
+
+  if (existingProject) {
+    console.log(`Returning existing project for ${owner}/${repo}`);
+    return res.status(200).json(existingProject);
+  }
+
   const repoTree = await getRepoTree(owner, repo);
 
   if (!repoTree) {

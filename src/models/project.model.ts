@@ -50,7 +50,6 @@ const projectSchema = new Schema<IProject>(
     repoName: { type: String, required: true },
     githubUrl: { type: String, required: true },
 
-    // Relationship to User
     userId: {
       type: Schema.Types.ObjectId,
       ref: 'User',
@@ -58,10 +57,9 @@ const projectSchema = new Schema<IProject>(
       index: true,
     },
 
-    // The Nested "Wizardry" Object
     aiAnalysis: {
       projectName: { type: String, required: true },
-      summary: { type: String, required: true }, // Aligned with Interface
+      summary: { type: String, required: true },
       techStack: [{ type: String }],
       keyFeatures: [{ type: String }],
       architecture: {
@@ -92,7 +90,7 @@ const projectSchema = new Schema<IProject>(
     vectorNamespace: {
       type: String,
       unique: true,
-      sparse: true, // Allows multiple documents to have null/undefined
+      sparse: true,
     },
   },
   { timestamps: true },
