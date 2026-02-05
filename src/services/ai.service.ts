@@ -55,9 +55,25 @@ export async function getSummary(content: string) {
       ],
     });
 
-    // Parse the text to ensure it's valid JSON before returning
-    const jsonResponse = JSON.parse(response.text || '{}');
-    console.log('Wizardry Analysis:', jsonResponse);
+    const rawText = response.text;
+    if (!rawText) return null;
+    console.log('Raw AI Response:', rawText); // Debugging: See what it actually returned
+
+    // --- FIX STARTS HERE ---
+    // 1. Clean up markdown code blocks if present (```json ... ```)
+    const cleanText = rawText.replace(/```json|```/g, '').trim();
+
+    // 2. Find the start and end of the actual JSON object
+    const startIndex = cleanText.indexOf('{');
+    const endIndex = cleanText.lastIndexOf('}');
+
+    if (startIndex === -1 || endIndex === -1) {
+      throw new Error('No JSON found in response');
+    }
+
+    const jsonString = cleanText.substring(startIndex, endIndex + 1);
+
+    const jsonResponse = JSON.parse(jsonString);
 
     return jsonResponse;
   } catch (error) {

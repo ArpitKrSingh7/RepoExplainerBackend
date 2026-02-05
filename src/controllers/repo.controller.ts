@@ -3,6 +3,7 @@ import { Response, Request } from 'express';
 import { getRepoTree, getFileContent } from '../services/github.service.js';
 import { isLogicalFile } from '../helpers/logicalFilter.js';
 import { getSummary } from '../services/ai.service.js';
+import Project from '../models/project.model.js';
 
 const extractGithubInfo = (url: string) => {
   const match = url.match(
@@ -52,8 +53,51 @@ export const analyzeRepo = async (req: Request, res: Response) => {
     }),
   );
 
-  const fullContext = fileContents.join('\n\n');
-  const test = await getSummary(fullContext);
+  const fullFileContext = fileContents.join('\n\n');
 
-  res.json({ test });
+  const combinedContext = `
+    Project File Structure:
+    ${repoTree}
+
+    Key File Contents:
+    ${fullFileContext}
+    `;
+
+  const summary = await getSummary(combinedContext);
+
+  if (!summary) {
+    return res.status(500).json({ error: 'AI Summary generation failed' });
+  }
+
+  const initialChatMessage = {
+    role: 'model',
+    content: `I've analyzed your repository! Here's a quick summary:\n\n${summary.summary}\n\n**Tech Stack:** ${summary.techStack.join(', ')}`,
+    uiComponent: 'ProjectSummaryCard',
+    uiData: summary,
+    timestamp: new Date(),
+  };
+
+  const project = await Project.create({
+    owner: owner,
+    repoName: repo,
+    githubUrl: repoUrl,
+    userId: req.userID,
+
+    aiAnalysis: {
+      projectName: summary.projectName,
+      summary: summary.summary,
+      techStack: summary.techStack,
+      keyFeatures: summary.keyFeatures,
+      architecture: summary.architecture,
+      complexity: summary.complexity,
+    },
+
+    treeStructure: repoTree,
+
+    chatHistory: [initialChatMessage],
+
+    vectorNamespace: '',
+  });
+
+  res.status(201).json(project);
 };
