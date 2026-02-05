@@ -106,8 +106,6 @@ export const analyzeRepo = async (req: Request, res: Response) => {
     treeStructure: repoTree,
 
     chatHistory: [initialChatMessage],
-
-    vectorNamespace: '',
   });
 
   res.status(201).json(project);

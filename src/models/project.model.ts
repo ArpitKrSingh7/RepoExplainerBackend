@@ -37,7 +37,6 @@ export interface IProject extends Document {
 
   // Chat & Memory
   chatHistory: IChatMessage[];
-  vectorNamespace?: string; // Optional (unique ID for Pinecone)
 
   // Timestamps
   createdAt: Date;
@@ -84,14 +83,6 @@ const projectSchema = new Schema<IProject>(
         timestamp: { type: Date, default: Date.now },
       },
     ],
-
-    // Vector DB Namespace (Unique ID for RAG)
-    // Not required initially, but must be unique if present
-    vectorNamespace: {
-      type: String,
-      unique: true,
-      sparse: true,
-    },
   },
   { timestamps: true },
 );

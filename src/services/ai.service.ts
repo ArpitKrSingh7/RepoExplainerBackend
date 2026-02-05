@@ -81,3 +81,70 @@ export async function getSummary(content: string) {
     return null;
   }
 }
+
+export async function identifyRelevantFiles(
+  userQuery: string,
+  fileTree: string[],
+  maxFiles = 4,
+) {
+  const modelId = 'gemini-3-flash-preview';
+  const systemInstruction = `
+    You are a Senior Developer. 
+    You have a file structure of a project. 
+    Based on the USER QUERY, identify the top ${maxFiles} file paths that most likely contain the answer.
+    
+    Return a JSON object: { "files": ["path/to/file1", "path/to/file2"] }
+    Select only files that exist in the provided tree.
+  `;
+
+  const prompt = `
+    Project Structure:
+    ${fileTree.join('\n')}
+
+    User Query: "${userQuery}"
+  `;
+
+  try {
+    const response = await ai.models.generateContent({
+      model: modelId,
+      config: {
+        responseMimeType: 'application/json',
+        systemInstruction: systemInstruction,
+      },
+      contents: [{ role: 'user', parts: [{ text: prompt }] }],
+    });
+    const text = response.text;
+    if (!text) return [];
+    const cleanText = text.replace(/```json|```/g, '').trim();
+    const json = JSON.parse(cleanText);
+
+    return json.files || [];
+  } catch (error) {
+    console.error('AI File Selection Failed:', error);
+    return []; // Return empty if it fails so app doesn't crash
+  }
+}
+
+// You also need the final answer function
+export async function generateChatResponse(
+  context: string,
+  query: string,
+  history: any[],
+) {
+  const modelId = 'gemini-3-flash-preview';
+  const prompt = `
+      Context from relevant files:
+      ${context}
+
+      User Question: ${query}
+
+      Answer the user comprehensively based on the code provided.
+    `;
+
+  // ... call gemini and return string
+  const response = await ai.models.generateContent({
+    model: modelId,
+    contents: [{ role: 'user', parts: [{ text: prompt }] }],
+  });
+  return response.text;
+}
