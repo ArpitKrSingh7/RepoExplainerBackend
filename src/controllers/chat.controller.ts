@@ -7,7 +7,8 @@ import {
 import { getFileContent } from '../services/github.service.js';
 
 export const chatWithRepo = async (req: Request, res: Response) => {
-  const { projectId, message } = req.body;
+  const projectId = req.query.projectId;
+  const message = req.body.message;
 
   try {
     const project = await Project.findById(projectId);
