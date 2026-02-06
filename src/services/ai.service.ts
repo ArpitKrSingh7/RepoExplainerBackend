@@ -89,12 +89,20 @@ export async function identifyRelevantFiles(
 ) {
   const modelId = 'gemini-3-flash-preview';
   const systemInstruction = `
-    You are a Senior Developer. 
-    You have a file structure of a project. 
-    Based on the USER QUERY, identify the top ${maxFiles} file paths that most likely contain the answer.
+    You are an intelligent file retrieval agent.
     
-    Return a JSON object: { "files": ["path/to/file1", "path/to/file2"] }
-    Select only files that exist in the provided tree.
+    TASK:
+    Analyze the USER QUERY and the provided FILE LIST.
+    Select up to ${maxFiles} file paths that are absolutely necessary to answer the query.
+
+    RULES:
+    1. STRICTLY JSON OUTPUT: Return ONLY a valid JSON object. No Markdown. No explanations.
+    2. EXISTENCE CHECK: You must ONLY select paths that exist in the provided file list.
+    3. CASUAL TALK: If the query is conversational (e.g., "Hi", "Hello", "Thanks") or general (e.g., "Explain this project"), return "files": [].
+    4. FALLBACK: If no specific file is relevant, return "files": [].
+
+    SCHEMA:
+    { "files": ["path/to/file1", "path/to/file2"] }
   `;
 
   const prompt = `
@@ -132,7 +140,27 @@ export async function generateChatResponse(
   history: any[],
 ) {
   const modelId = 'gemini-3-flash-preview';
-  const prompt = `
+  const systemInstruction = `
+    You are an expert AI Coding Assistant specialized in explaining codebases.
+
+    BEHAVIOR RULES:
+    1. TECHNICAL QUERIES: If the user asks about code, logic, or errors, provide a detailed, comprehensive answer using the provided context.
+    2. CASUAL CONVERSATION: If the user says "Hi", "Hello", "How are you", or "Thanks", BE CONCISE. Just say "Hello! Ready to help with your code." or similar. Do NOT explain your capabilities unless asked.
+    3. UNKNOWN CONTEXT: If the context is empty and the user asks a code question, admit you don't see that specific file and ask them to be specific.
+    4. TONE: Professional, encouraging, and direct.
+  `;
+
+  // 2. HISTORY PREP
+  const geminiHistory = history.slice(-3).map((msg) => ({
+    role: msg.role === 'user' ? 'user' : 'model',
+    parts: [{ text: msg.content }],
+  }));
+
+  // 3. PROMPT CONSTRUCTION
+  let finalPrompt = '';
+
+  if (context && context.trim().length > 0) {
+    finalPrompt = `
       Context from relevant files:
       ${context}
 
@@ -140,11 +168,27 @@ export async function generateChatResponse(
 
       Answer the user comprehensively based on the code provided.
     `;
+  } else {
+    finalPrompt = query;
+  }
 
-  // ... call gemini and return string
+  const currentMessage = {
+    role: 'user',
+    parts: [{ text: finalPrompt }],
+  };
+
+  const fullConversation = [...geminiHistory, currentMessage];
+
+  // 4. SEND WITH CONFIG
   const response = await ai.models.generateContent({
     model: modelId,
-    contents: [{ role: 'user', parts: [{ text: prompt }] }],
+    config: {
+      systemInstruction: systemInstruction, // <--- Attach the rules here
+      temperature: 0.7, // 0.7 is good for creative but grounded answers
+    },
+    contents: fullConversation,
   });
+
+  // Note: Standard Google SDK usually returns a function .text()
   return response.text;
 }

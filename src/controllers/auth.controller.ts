@@ -68,7 +68,7 @@ export const loginUser = async (req: Request, res: Response) => {
     res.cookie('token', token, {
       httpOnly: true, // Prevents JavaScript access (XSS protection)
       secure: false, // Only sends over HTTPS (set to false for localhost/dev)
-      sameSite: 'strict', // Prevents CSRF
+      sameSite: 'lax', // Prevents CSRF
       maxAge: 3600000, // 1 hour in milliseconds
     });
 
@@ -89,8 +89,23 @@ export const logoutUser = (req: Request, res: Response) => {
   res.clearCookie('token', {
     httpOnly: true,
     secure: false, // Use true in production (HTTPS)
-    sameSite: 'strict',
+    sameSite: 'lax',
   });
 
   return res.status(200).json({ message: 'Logout successful' });
+};
+
+export const checkAuth = async (req: Request, res: Response) => {
+  try {
+    const user = await User.findById(req.userID).select('-password'); // req.userID comes from middleware
+    if (!user) {
+      return res.status(404).json({ message: 'User not found' });
+    }
+    return res.status(200).json({
+      isAuthenticated: true,
+      user: { userName: user.userName, email: user.email },
+    });
+  } catch (error) {
+    return res.status(500).json({ message: 'Error checking auth' });
+  }
 };

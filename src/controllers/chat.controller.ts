@@ -7,7 +7,7 @@ import {
 import { getFileContent } from '../services/github.service.js';
 
 export const chatWithRepo = async (req: Request, res: Response) => {
-  const projectId = req.query.projectId;
+  const projectId = req.query.projectId as string;
   const message = req.body.message;
 
   try {
@@ -16,16 +16,13 @@ export const chatWithRepo = async (req: Request, res: Response) => {
 
     const filePaths = project.treeStructure.map((f: any) => f.path);
 
-    console.log(' AI is deciding which files to read...');
+    console.log('AI is deciding which files to read...');
     const relevantFiles = await identifyRelevantFiles(message, filePaths);
 
-    console.log(` AI selected: ${relevantFiles.join(', ')}`);
+    console.log(`AI selected: ${relevantFiles.join(', ')}`);
 
     if (relevantFiles.length === 0) {
-      return res.json({
-        message:
-          "I couldn't find any relevant files in the project structure to answer that. Could you be more specific?",
-      });
+      console.log('No specific files needed for this query.');
     }
 
     const fileContents = await Promise.all(
@@ -50,24 +47,37 @@ export const chatWithRepo = async (req: Request, res: Response) => {
       project.chatHistory,
     );
 
-    project.chatHistory.push({
-      role: 'user',
-      content: message,
-      timestamp: new Date(),
-    });
-    project.chatHistory.push({
-      role: 'model',
-      content: answer || '',
-      timestamp: new Date(),
-    });
-    await project.save();
+    const newMessages = [
+      {
+        role: 'user',
+        content: message,
+        timestamp: new Date(),
+      },
+      {
+        role: 'model',
+        content: answer || '',
+        timestamp: new Date(),
+      },
+    ];
+
+    await Project.findByIdAndUpdate(
+      projectId,
+      {
+        $push: {
+          chatHistory: {
+            $each: newMessages,
+          },
+        },
+      },
+      { new: true, runValidators: true },
+    );
 
     res.json({
       response: answer,
       filesUsed: relevantFiles,
     });
   } catch (error) {
-    console.error(error);
+    console.error('Chat Error:', error);
     res.status(500).json({ error: 'Chat failed' });
   }
 };

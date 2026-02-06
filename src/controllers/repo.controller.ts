@@ -4,6 +4,7 @@ import { getRepoTree, getFileContent } from '../services/github.service.js';
 import { isLogicalFile } from '../helpers/logicalFilter.js';
 import { getSummary } from '../services/ai.service.js';
 import Project from '../models/project.model.js';
+import { User } from '../models/user.model.js';
 
 const extractGithubInfo = (url: string) => {
   const match = url.match(
@@ -23,17 +24,18 @@ export const analyzeRepo = async (req: Request, res: Response) => {
   const repoUrl = req.body.url;
   if (typeof repoUrl != 'string')
     return res.status(403).json({ message: 'URL is not string' });
-  const info = extractGithubInfo(repoUrl);
 
+  const info = extractGithubInfo(repoUrl);
   if (!info) return res.status(400).json({ error: 'Invalid GitHub URL' });
 
   const { owner, repo } = info;
   console.log(`Targeting Owner: ${owner}, Repo: ${repo}`);
 
+  // 1. Check for duplicates (existing logic)
   const existingProject = await Project.findOne({
     owner: owner,
     repoName: repo,
-    userId: req.userID, // Ensure this matches only the current user
+    userId: req.userID,
   });
 
   if (existingProject) {
@@ -41,17 +43,15 @@ export const analyzeRepo = async (req: Request, res: Response) => {
     return res.status(200).json(existingProject);
   }
 
+  // 2. Fetch from GitHub (existing logic)
   const repoTree = await getRepoTree(owner, repo);
-
-  if (!repoTree) {
+  if (!repoTree)
     return res.status(402).json({ error: 'Failed getting repoTree' });
-  }
 
   const filteredRepoTree = repoTree.filter(
     (file: any) => file.type === 'blob' && isLogicalFile(file.path),
   );
 
-  // Find the manifest and readme
   const heroFiles = filteredRepoTree.filter((f: any) => {
     const p = f.path.toLowerCase();
     return p === 'readme.md' || p === 'package.json' || p === 'cargo.toml';
@@ -59,26 +59,25 @@ export const analyzeRepo = async (req: Request, res: Response) => {
 
   const fileContents = await Promise.all(
     heroFiles.map(async (file: any) => {
-      const content = await getFileContent(owner, repo, file.path); // Use your existing fetcher
+      const content = await getFileContent(owner, repo, file.path);
       return `--- File: ${file.path} ---\n${content}`;
     }),
   );
 
   const fullFileContext = fileContents.join('\n\n');
+  const treeContext = filteredRepoTree.map((f: any) => f.path).join('\n'); // Optimization for prompt
 
   const combinedContext = `
     Project File Structure:
-    ${repoTree}
+    ${treeContext}
 
     Key File Contents:
     ${fullFileContext}
     `;
 
   const summary = await getSummary(combinedContext);
-
-  if (!summary) {
+  if (!summary)
     return res.status(500).json({ error: 'AI Summary generation failed' });
-  }
 
   const initialChatMessage = {
     role: 'model',
@@ -88,12 +87,12 @@ export const analyzeRepo = async (req: Request, res: Response) => {
     timestamp: new Date(),
   };
 
+  // 3. Create the Project
   const project = await Project.create({
     owner: owner,
     repoName: repo,
     githubUrl: repoUrl,
     userId: req.userID,
-
     aiAnalysis: {
       projectName: summary.projectName,
       summary: summary.summary,
@@ -102,11 +101,18 @@ export const analyzeRepo = async (req: Request, res: Response) => {
       architecture: summary.architecture,
       complexity: summary.complexity,
     },
-
     treeStructure: repoTree,
-
     chatHistory: [initialChatMessage],
   });
 
+  await User.findByIdAndUpdate(
+    req.userID,
+    { $push: { projects: project._id } }, // Atomic push
+    { new: true },
+  );
+
+  console.log(`Project ${project._id} linked to User ${req.userID}`);
+
+  // 4. Return result
   res.status(201).json(project);
 };
