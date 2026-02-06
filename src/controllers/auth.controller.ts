@@ -8,17 +8,22 @@ import config from '../config/config.js';
 
 export const registerUser = async (req: Request, res: Response) => {
   try {
-    const { email, password } = req.body;
+    const { userName, email, password } = req.body;
 
-    if (typeof email != 'string' || typeof password != 'string') {
+    if (
+      typeof email != 'string' ||
+      typeof password != 'string' ||
+      typeof userName != 'string'
+    ) {
       res.status(400).json({ message: 'Invalid input' });
       return;
     }
 
-    email.trim().toLowerCase();
+    const loweredEmail = email.trim().toLowerCase();
     const hashedPassword = await bcrypt.hash(password, 10);
     const user = await User.create({
-      email: email,
+      userName: userName,
+      email: loweredEmail,
       password: hashedPassword,
     });
     if (user) {
