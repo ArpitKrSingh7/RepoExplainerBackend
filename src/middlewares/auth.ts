@@ -21,14 +21,11 @@ export const authMiddleware = (
     throw new Error('JWT_KEY is missing in environment variables');
   }
 
-  const authHeader = req.headers.authorization;
+  const token = req.cookies.token;
 
-  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+  if (!token) {
     return res.status(401).json({ message: 'Unauthorized access' });
   }
-
-  const token = authHeader.split(' ')[1];
-
   try {
     if (token) {
       const decoded = jwt.verify(token, jwtKey) as JwtPayload;

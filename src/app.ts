@@ -5,10 +5,11 @@ import { Request, Response } from 'express';
 import userRouter from './routes/users.route.js';
 import { connectMongoDB } from './db.js';
 import repoRouter from './routes/repo.route.js';
-
+import cookieParse from 'cookie-parser';
 const app = express();
 
 app.use(cors());
+app.use(cookieParse());
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 

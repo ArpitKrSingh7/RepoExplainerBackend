@@ -60,7 +60,13 @@ export const loginUser = async (req: Request, res: Response) => {
       expiresIn: '1h',
     });
 
-    res.header('authorization', token);
+    res.cookie('token', token, {
+      httpOnly: true, // Prevents JavaScript access (XSS protection)
+      secure: false, // Only sends over HTTPS (set to false for localhost/dev)
+      sameSite: 'strict', // Prevents CSRF
+      maxAge: 3600000, // 1 hour in milliseconds
+    });
+
     return res.status(200).json({
       message: 'User logged in successfully',
       token,
@@ -72,4 +78,14 @@ export const loginUser = async (req: Request, res: Response) => {
       message: 'Some error occurred while signing in, please try again',
     });
   }
+};
+
+export const logoutUser = (req: Request, res: Response) => {
+  res.clearCookie('token', {
+    httpOnly: true,
+    secure: false, // Use true in production (HTTPS)
+    sameSite: 'strict',
+  });
+
+  return res.status(200).json({ message: 'Logout successful' });
 };
