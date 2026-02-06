@@ -15,7 +15,7 @@ app.use(
       const allowedOrigins = [
         'http://10.227.87.58:3000',
         'http://localhost:3000', // Dev
-        'https://tambo-ai-frontend.vercel.app/', // Prod
+        'https://tambo-ai-frontend.vercel.app', // Prod
       ];
 
       // Allow requests with no origin (like mobile apps or curl requests)

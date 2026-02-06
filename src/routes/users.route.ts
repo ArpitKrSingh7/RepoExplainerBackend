@@ -7,6 +7,7 @@ import {
   registerUser,
   logoutUser,
   checkAuth,
+  getAllProjects,
 } from '../controllers/auth.controller.js';
 
 const userRouter = express.Router();
@@ -15,5 +16,6 @@ userRouter.post('/register', validate(userValidationSchema), registerUser);
 userRouter.post('/login', validate(userValidationSchema), loginUser);
 userRouter.post('/logout', logoutUser);
 userRouter.get('/check-auth', authMiddleware, checkAuth);
+userRouter.get('allProjects', authMiddleware, getAllProjects);
 
 export default userRouter;
