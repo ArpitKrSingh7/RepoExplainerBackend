@@ -114,8 +114,6 @@ export const getAllProjects = async (req: Request, res: Response) => {
   try {
     const userId = req.userID; // Comes from authMiddleware
 
-    // 1. Find the User and 'populate' the projects field
-    // select('-password') ensures we don't accidentally send the user's password hash back
     const user = await User.findById(userId)
       .populate('projects')
       .select('-password');
@@ -123,9 +121,6 @@ export const getAllProjects = async (req: Request, res: Response) => {
     if (!user) {
       return res.status(404).json({ message: 'User not found' });
     }
-
-    // 2. Return the populated projects array
-    // If the array is empty, it just returns [] which is correct behavior.
     res.status(200).json({
       projects: user.projects,
       count: user.projects.length,
