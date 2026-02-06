@@ -12,11 +12,21 @@ const app = express();
 app.use(
   cors({
     origin: (origin, callback) => {
-      callback(null, true);
+      const allowedOrigins = [
+        'http://10.227.87.58:3000',
+        'http://localhost:3000', // Dev
+        'https://your-production-frontend.vercel.app', // Prod
+      ];
+
+      // Allow requests with no origin (like mobile apps or curl requests)
+      if (!origin || allowedOrigins.includes(origin)) {
+        callback(null, true);
+      } else {
+        callback(new Error('Not allowed by CORS'));
+      }
     },
-    credentials: true,
-    allowedHeaders: ['Content-Type', 'Authorization'],
-    methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
+    credentials: true, // Essential for Cookies
+    // ... rest of config
   }),
 );
 app.use(cookieParse());

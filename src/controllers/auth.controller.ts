@@ -48,9 +48,9 @@ export const loginUser = async (req: Request, res: Response) => {
         message: 'Invalid input types',
       });
     }
-    email.trim().toLowerCase();
+    const loweredEmail = email.trim().toLowerCase();
 
-    const user = await User.findOne({ email: email });
+    const user = await User.findOne({ email: loweredEmail });
     if (!user) {
       return res.status(403).json({ message: 'Invalid email or password' });
     }
@@ -67,8 +67,8 @@ export const loginUser = async (req: Request, res: Response) => {
 
     res.cookie('token', token, {
       httpOnly: true, // Prevents JavaScript access (XSS protection)
-      secure: false, // Only sends over HTTPS (set to false for localhost/dev)
-      sameSite: 'lax', // Prevents CSRF
+      secure: true, // Only sends over HTTPS (set to false for localhost/dev)
+      sameSite: 'none',
       maxAge: 3600000, // 1 hour in milliseconds
     });
 
@@ -88,8 +88,8 @@ export const loginUser = async (req: Request, res: Response) => {
 export const logoutUser = (req: Request, res: Response) => {
   res.clearCookie('token', {
     httpOnly: true,
-    secure: false, // Use true in production (HTTPS)
-    sameSite: 'lax',
+    secure: true, // Use true in production (HTTPS)
+    sameSite: 'none',
   });
 
   return res.status(200).json({ message: 'Logout successful' });
