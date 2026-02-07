@@ -74,7 +74,7 @@ export const loginUser = async (req: Request, res: Response) => {
 
     res.cookie('token', token, {
       httpOnly: true, // Prevents JavaScript access (XSS protection)
-      secure: false, // Only sends over HTTPS (set to false for localhost/dev)
+      secure: true, // Only sends over HTTPS (set to false for localhost/dev)
       sameSite: 'none',
       maxAge: 3600000, // 1 hour in milliseconds
     });

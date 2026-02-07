@@ -16,7 +16,7 @@ app.use(
         'http://10.227.87.58:3000',
         'http://localhost:3000', // Dev
         'https://tambo-ai-frontend.vercel.app', // Prod
-        'https://repoexplainer-app.vercel.app/',
+        'https://repoexplainer-app.vercel.app',
         'http://10.227.87.113:3000',
       ];
 
