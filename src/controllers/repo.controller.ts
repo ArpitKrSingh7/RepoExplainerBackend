@@ -21,51 +21,52 @@ const extractGithubInfo = (url: string) => {
 };
 
 export const analyzeRepo = async (req: Request, res: Response) => {
-  const repoUrl = req.body.url;
-  if (typeof repoUrl != 'string')
-    return res.status(403).json({ message: 'URL is not string' });
+  try {
+    const repoUrl = req.body.url;
+    if (typeof repoUrl != 'string')
+      return res.status(403).json({ message: 'URL is not string' });
 
-  const info = extractGithubInfo(repoUrl);
-  if (!info) return res.status(400).json({ error: 'Invalid GitHub URL' });
+    const info = extractGithubInfo(repoUrl);
+    if (!info) return res.status(400).json({ error: 'Invalid GitHub URL' });
 
-  const { owner, repo } = info;
-  console.log(`Targeting Owner: ${owner}, Repo: ${repo}`);
+    const { owner, repo } = info;
+    console.log(`Targeting Owner: ${owner}, Repo: ${repo}`);
 
-  const existingProject = await Project.findOne({
-    owner: owner,
-    repoName: repo,
-    userId: req.userID,
-  });
+    const existingProject = await Project.findOne({
+      owner: owner,
+      repoName: repo,
+      userId: req.userID,
+    });
 
-  if (existingProject) {
-    console.log(`Returning existing project for ${owner}/${repo}`);
-    return res.status(200).json(existingProject);
-  }
+    if (existingProject) {
+      console.log(`Returning existing project for ${owner}/${repo}`);
+      return res.status(200).json(existingProject);
+    }
 
-  const repoTree = await getRepoTree(owner, repo);
-  if (!repoTree)
-    return res.status(402).json({ error: 'Failed getting repoTree' });
+    const repoTree = await getRepoTree(owner, repo);
+    if (!repoTree)
+      return res.status(402).json({ error: 'Failed getting repoTree' });
 
-  const filteredRepoTree = repoTree.filter(
-    (file: any) => file.type === 'blob' && isLogicalFile(file.path),
-  );
+    const filteredRepoTree = repoTree.filter(
+      (file: any) => file.type === 'blob' && isLogicalFile(file.path),
+    );
 
-  const heroFiles = filteredRepoTree.filter((f: any) => {
-    const p = f.path.toLowerCase();
-    return p === 'readme.md' || p === 'package.json' || p === 'cargo.toml';
-  });
+    const heroFiles = filteredRepoTree.filter((f: any) => {
+      const p = f.path.toLowerCase();
+      return p === 'readme.md' || p === 'package.json' || p === 'cargo.toml';
+    });
 
-  const fileContents = await Promise.all(
-    heroFiles.map(async (file: any) => {
-      const content = await getFileContent(owner, repo, file.path);
-      return `--- File: ${file.path} ---\n${content}`;
-    }),
-  );
+    const fileContents = await Promise.all(
+      heroFiles.map(async (file: any) => {
+        const content = await getFileContent(owner, repo, file.path);
+        return `--- File: ${file.path} ---\n${content}`;
+      }),
+    );
 
-  const fullFileContext = fileContents.join('\n\n');
-  const treeContext = filteredRepoTree.map((f: any) => f.path).join('\n');
+    const fullFileContext = fileContents.join('\n\n');
+    const treeContext = filteredRepoTree.map((f: any) => f.path).join('\n');
 
-  const combinedContext = `
+    const combinedContext = `
     Project File Structure:
     ${treeContext}
 
@@ -73,42 +74,45 @@ export const analyzeRepo = async (req: Request, res: Response) => {
     ${fullFileContext}
     `;
 
-  const summary = await getSummary(combinedContext);
-  if (!summary)
-    return res.status(500).json({ error: 'AI Summary generation failed' });
+    const summary = await getSummary(combinedContext);
+    if (!summary)
+      return res.status(500).json({ error: 'AI Summary generation failed' });
 
-  const initialChatMessage = {
-    role: 'model',
-    content: `I've analyzed your repository! Here's a quick summary:\n\n${summary.summary}\n\n**Tech Stack:** ${summary.techStack.join(', ')}`,
-    uiComponent: 'ProjectSummaryCard',
-    uiData: summary,
-    timestamp: new Date(),
-  };
+    const initialChatMessage = {
+      role: 'model',
+      content: `I've analyzed your repository! Here's a quick summary:\n\n${summary.summary}\n\n**Tech Stack:** ${summary.techStack.join(', ')}`,
+      uiComponent: 'ProjectSummaryCard',
+      uiData: summary,
+      timestamp: new Date(),
+    };
 
-  const project = await Project.create({
-    owner: owner,
-    repoName: repo,
-    githubUrl: repoUrl,
-    userId: req.userID,
-    aiAnalysis: {
-      projectName: summary.projectName,
-      summary: summary.summary,
-      techStack: summary.techStack,
-      keyFeatures: summary.keyFeatures,
-      architecture: summary.architecture,
-      complexity: summary.complexity,
-    },
-    treeStructure: repoTree,
-    chatHistory: [initialChatMessage],
-  });
+    const project = await Project.create({
+      owner: owner,
+      repoName: repo,
+      githubUrl: repoUrl,
+      userId: req.userID,
+      aiAnalysis: {
+        projectName: summary.projectName,
+        summary: summary.summary,
+        techStack: summary.techStack,
+        keyFeatures: summary.keyFeatures,
+        architecture: summary.architecture,
+        complexity: summary.complexity,
+      },
+      treeStructure: repoTree,
+      chatHistory: [initialChatMessage],
+    });
 
-  await User.findByIdAndUpdate(
-    req.userID,
-    { $push: { projects: project._id } },
-    { new: true },
-  );
+    await User.findByIdAndUpdate(
+      req.userID,
+      { $push: { projects: project._id } },
+      { new: true },
+    );
 
-  console.log(`Project ${project._id} linked to User ${req.userID}`);
+    console.log(`Project ${project._id} linked to User ${req.userID}`);
 
-  res.status(201).json(project);
+    res.status(201).json(project);
+  } catch (err) {
+    return res.status(402).json(err);
+  }
 };

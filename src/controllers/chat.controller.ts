@@ -5,6 +5,7 @@ import {
   generateChatResponse,
 } from '../services/ai.service.js';
 import { getFileContent } from '../services/github.service.js';
+import { User } from '../models/user.model.js';
 
 export const chatWithRepo = async (req: Request, res: Response) => {
   const projectId = req.query.projectId as string;
@@ -78,6 +79,30 @@ export const chatWithRepo = async (req: Request, res: Response) => {
     });
   } catch (error) {
     console.error('Chat Error:', error);
-    res.status(500).json({ error: 'Chat failed' });
+    return res.status(500).json({ error: 'Chat failed' });
+  }
+};
+
+export const deleteRepo = async (req: Request, res: Response) => {
+  try {
+    const userId = req.userID;
+    const projectId = req.query.projectId as string;
+
+    if (!projectId) {
+      return res.status(400).json({ message: 'Project ID is required' });
+    }
+
+    // 1. Delete the actual Project document
+    await Project.findByIdAndDelete(projectId);
+
+    // 2. Remove the Project ID from the User's 'projects' array
+    await User.findByIdAndUpdate(userId, {
+      $pull: { projects: projectId },
+    });
+
+    return res.status(200).json({ message: 'Repository deleted successfully' });
+  } catch (err) {
+    console.error(err);
+    return res.status(500).json({ message: 'Failed to delete repository' });
   }
 };
