@@ -31,7 +31,6 @@ export const analyzeRepo = async (req: Request, res: Response) => {
   const { owner, repo } = info;
   console.log(`Targeting Owner: ${owner}, Repo: ${repo}`);
 
-  // 1. Check for duplicates (existing logic)
   const existingProject = await Project.findOne({
     owner: owner,
     repoName: repo,
@@ -43,7 +42,6 @@ export const analyzeRepo = async (req: Request, res: Response) => {
     return res.status(200).json(existingProject);
   }
 
-  // 2. Fetch from GitHub (existing logic)
   const repoTree = await getRepoTree(owner, repo);
   if (!repoTree)
     return res.status(402).json({ error: 'Failed getting repoTree' });
@@ -65,7 +63,7 @@ export const analyzeRepo = async (req: Request, res: Response) => {
   );
 
   const fullFileContext = fileContents.join('\n\n');
-  const treeContext = filteredRepoTree.map((f: any) => f.path).join('\n'); // Optimization for prompt
+  const treeContext = filteredRepoTree.map((f: any) => f.path).join('\n');
 
   const combinedContext = `
     Project File Structure:
@@ -87,7 +85,6 @@ export const analyzeRepo = async (req: Request, res: Response) => {
     timestamp: new Date(),
   };
 
-  // 3. Create the Project
   const project = await Project.create({
     owner: owner,
     repoName: repo,
@@ -107,12 +104,11 @@ export const analyzeRepo = async (req: Request, res: Response) => {
 
   await User.findByIdAndUpdate(
     req.userID,
-    { $push: { projects: project._id } }, // Atomic push
+    { $push: { projects: project._id } },
     { new: true },
   );
 
   console.log(`Project ${project._id} linked to User ${req.userID}`);
 
-  // 4. Return result
   res.status(201).json(project);
 };

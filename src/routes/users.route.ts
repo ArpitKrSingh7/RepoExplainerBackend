@@ -16,6 +16,6 @@ userRouter.post('/register', validate(userValidationSchema), registerUser);
 userRouter.post('/login', validate(userValidationSchema), loginUser);
 userRouter.post('/logout', logoutUser);
 userRouter.get('/check-auth', authMiddleware, checkAuth);
-userRouter.get('allProjects', authMiddleware, getAllProjects);
+userRouter.get('/allprojects', authMiddleware, getAllProjects);
 
 export default userRouter;

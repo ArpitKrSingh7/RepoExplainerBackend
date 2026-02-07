@@ -29,10 +29,17 @@ export const registerUser = async (req: Request, res: Response) => {
     if (user) {
       res.json({ message: 'Registered Successful' });
     }
-  } catch {
-    console.log('Signup error ...');
+  } catch (err: unknown) {
+    if ((err as any)?.code === 11000) {
+      return res.status(409).json({
+        message: 'User already registered',
+      });
+    }
+
+    console.error('Signup error:', err);
+
     return res.status(500).json({
-      message: 'Some error occurred while Signup... please Try Again Later...',
+      message: 'Some error occurred while signup. Please try again later',
     });
   }
 };
@@ -112,7 +119,7 @@ export const checkAuth = async (req: Request, res: Response) => {
 
 export const getAllProjects = async (req: Request, res: Response) => {
   try {
-    const userId = req.userID; // Comes from authMiddleware
+    const userId = req.userID;
 
     const user = await User.findById(userId)
       .populate('projects')
