@@ -2,7 +2,7 @@
 
 **RepoExplainer** is an intelligent assistant designed to help developers quickly understand and navigate unfamiliar GitHub repositories. Powered by **Google Gemini**, it analyzes codebases, generates summaries, and allows users to ask questions about the code using a smart Retrieval-Augmented Generation (RAG) system.
 
-## 🌟 Features
+## 🌟 App Features
 
 - **Repository Analysis**: Simply paste a GitHub URL to get an instant overview.
 - **AI-Powered Summaries**: automatically extracts tech stack, architecture style, key features, and complexity using Gemini AI.
