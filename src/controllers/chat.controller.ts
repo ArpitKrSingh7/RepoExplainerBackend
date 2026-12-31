@@ -1,108 +1,106 @@
 import { Request, Response } from 'express';
 import Project from '../models/project.model.js';
+import { User } from '../models/user.model.js';
+import { HttpError } from '../helpers/httpError.js';
+import { openLive } from '../helpers/live.js';
+import { findOwnProject, ownProjectFilter } from '../helpers/projectAccess.js';
 import {
   identifyRelevantFiles,
-  generateChatResponse,
+  streamChatResponse,
 } from '../services/ai.service.js';
 import { getFileContent } from '../services/github.service.js';
-import { User } from '../models/user.model.js';
+
+const MAX_MESSAGE_CHARS = 4000;
 
 export const chatWithRepo = async (req: Request, res: Response) => {
-  const projectId = req.query.projectId as string;
-  const message = req.body.message;
-
-  try {
-    const project = await Project.findById(projectId);
-    if (!project) return res.status(404).json({ error: 'Project not found' });
-
-    const filePaths = project.treeStructure.map((f: any) => f.path);
-
-    console.log('AI is deciding which files to read...');
-    const relevantFiles = await identifyRelevantFiles(message, filePaths);
-
-    console.log(`AI selected: ${relevantFiles.join(', ')}`);
-
-    if (relevantFiles.length === 0) {
-      console.log('No specific files needed for this query.');
-    }
-
-    const fileContents = await Promise.all(
-      relevantFiles.map(async (path: string) => {
-        try {
-          const content = await getFileContent(
-            project.owner,
-            project.repoName,
-            path,
-          );
-          return `--- FILE: ${path} ---\n${content}\n`;
-        } catch (err) {
-          return `--- FILE: ${path} (Error fetching content) ---\n`;
-        }
-      }),
+  const message = req.body?.message;
+  if (typeof message !== 'string' || !message.trim())
+    throw new HttpError(400, 'Please type a question first.');
+  if (message.length > MAX_MESSAGE_CHARS)
+    throw new HttpError(
+      400,
+      `Please keep your question under ${MAX_MESSAGE_CHARS} characters.`,
     );
 
-    const combinedContext = fileContents.join('\n');
-    const answer = await generateChatResponse(
-      combinedContext,
-      message,
-      project.chatHistory,
+  const project = await findOwnProject(req.query.projectId, req.userID);
+
+  const live = openLive(req, res);
+  const watch = {
+    onSwitch: () => live.send({ type: 'switch' }),
+    signal: live.signal,
+  };
+  live.send({ type: 'start' });
+
+  const selected = await identifyRelevantFiles(
+    message,
+    project.sourcePaths,
+    watch,
+  );
+  live.send({ type: 'reading', files: selected });
+  const files = await Promise.all(
+    selected.map(async (path) => ({
+      path,
+      content: await getFileContent(project.owner, project.repoName, path),
+    })),
+  );
+  const readable = files.filter((file) => file.content);
+  // Without any source the AI would only be guessing.
+  if (selected.length > 0 && readable.length === 0)
+    throw new HttpError(
+      503,
+      "GitHub isn't letting us read the source files right now. Please try again later.",
     );
+  const filesUsed = readable.map((file) => file.path);
 
-    const newMessages = [
-      {
-        role: 'user',
-        content: message,
-        timestamp: new Date(),
-      },
-      {
-        role: 'model',
-        content: answer || '',
-        timestamp: new Date(),
-      },
-    ];
+  if (live.signal.aborted) return;
+  live.send({ type: 'files', files: filesUsed });
 
-    await Project.findByIdAndUpdate(
-      projectId,
-      {
-        $push: {
-          chatHistory: {
-            $each: newMessages,
-          },
+  const pieces = streamChatResponse(
+    {
+      name: `${project.owner}/${project.repoName}`,
+      analysis: project.aiAnalysis,
+    },
+    readable
+      .map((file) => `--- FILE: ${file.path} ---\n${file.content}`)
+      .join('\n\n'),
+    message,
+    project.chatHistory,
+    watch,
+  );
+
+  let answer = '';
+  for await (const text of pieces) {
+    answer += text;
+    live.send({ type: 'text', text });
+  }
+  if (!answer) return; // stopped before the first word
+
+  // After a stop, the part that was already written is kept.
+  const timestamp = new Date();
+  await Project.updateOne(
+    { _id: project._id },
+    {
+      $push: {
+        chatHistory: {
+          $each: [
+            { role: 'user', content: message, timestamp },
+            { role: 'model', content: answer, filesUsed, timestamp },
+          ],
         },
       },
-      { new: true, runValidators: true },
-    );
+    },
+  );
 
-    res.json({
-      response: answer,
-      filesUsed: relevantFiles,
-    });
-  } catch (error) {
-    console.error('Chat Error:', error);
-    return res.status(500).json({ error: 'Chat failed' });
-  }
+  return live.finish(200, { response: answer, filesUsed }, {});
 };
 
 export const deleteRepo = async (req: Request, res: Response) => {
-  try {
-    const userId = req.userID;
-    const projectId = req.query.projectId as string;
+  const filter = ownProjectFilter(req.query.projectId, req.userID);
+  const deleted = await Project.findOneAndDelete(filter);
+  if (!deleted) throw new HttpError(404, 'Project not found');
 
-    if (!projectId) {
-      return res.status(400).json({ message: 'Project ID is required' });
-    }
-
-    // 1. Delete the actual Project document
-    await Project.findByIdAndDelete(projectId);
-
-    // 2. Remove the Project ID from the User's 'projects' array
-    await User.findByIdAndUpdate(userId, {
-      $pull: { projects: projectId },
-    });
-
-    return res.status(200).json({ message: 'Repository deleted successfully' });
-  } catch (err) {
-    console.error(err);
-    return res.status(500).json({ message: 'Failed to delete repository' });
-  }
+  await User.findByIdAndUpdate(req.userID, {
+    $pull: { projects: deleted._id },
+  });
+  return res.status(200).json({ message: 'Repository deleted successfully' });
 };

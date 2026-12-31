@@ -1,6 +1,6 @@
 import express from 'express';
 import { validate } from '../middlewares/validation.js';
-import { userValidationSchema } from '../models/userSignup.model.js';
+import { loginSchema, signupSchema } from '../models/userSignup.model.js';
 import { authMiddleware } from '../middlewares/auth.js';
 import {
   loginUser,
@@ -12,8 +12,8 @@ import {
 
 const userRouter = express.Router();
 
-userRouter.post('/register', validate(userValidationSchema), registerUser);
-userRouter.post('/login', validate(userValidationSchema), loginUser);
+userRouter.post('/register', validate(signupSchema), registerUser);
+userRouter.post('/login', validate(loginSchema), loginUser);
 userRouter.post('/logout', logoutUser);
 userRouter.get('/check-auth', authMiddleware, checkAuth);
 userRouter.get('/allprojects', authMiddleware, getAllProjects);

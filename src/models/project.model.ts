@@ -1,4 +1,4 @@
-import mongoose, { Schema, Document, Model } from 'mongoose';
+import mongoose, { Schema, Document } from 'mongoose';
 
 // The shape of the "Wizardry" analysis from Gemini
 export interface IAiAnalysis {
@@ -19,6 +19,7 @@ export interface IChatMessage {
   content: string;
   uiComponent?: string; // e.g., "TreeVisualizer", "CodeCard"
   uiData?: any; // JSON data for the UI component
+  filesUsed?: string[]; // Source files the answer was based on
   timestamp: Date;
 }
 
@@ -80,6 +81,7 @@ const projectSchema = new Schema<IProject>(
         content: { type: String, required: true },
         uiComponent: { type: String },
         uiData: { type: Schema.Types.Mixed },
+        filesUsed: { type: [String], default: undefined },
         timestamp: { type: Date, default: Date.now },
       },
     ],

@@ -17,7 +17,7 @@
 - **Runtime**: Node.js & TypeScript
 - **Framework**: Express.js
 - **Database**: MongoDB (with Mongoose)
-- **AI Model**: Google Gemini 1.5/3.0 (via `@google/genai`)
+- **AI Model**: Google Gemini Flash, free tier (via `@google/genai`)
 - **GitHub Integration**: Octokit SDK
 - **Authentication**: JWT, BCrypt
 - **Validation**: Zod
@@ -36,7 +36,7 @@
 
 ### Prerequisites
 
-- Node.js (v18+)
+- Node.js (v20+)
 - MongoDB
 - Google Gemini API Key
 - GitHub Personal Access Token (for higher rate limits)
@@ -57,15 +57,10 @@
     ```
 
 3.  **Configure Environment**
-    Create a `.env` file in the root directory:
 
-    ```env
-    PORT=3000
-    MONGO_URI=your_mongodb_connection_string
-    GEMINI_API_KEY=your_google_gemini_key
-    GITHUB_PAT=your_github_personal_access_token
-    JWT_SECRET=your_jwt_secret
-    origin=http://localhost:3000
+    ```bash
+    cp .env.example .env   # then fill in the values
+    npm run check          # verifies the database and both API keys
     ```
 
 4.  **Run the application**
@@ -79,12 +74,19 @@
     npm start
     ```
 
+    `npm test` and `npm run lint` check the code.
+
 ## 🔌 API Endpoints
 
-- `POST /api/repo/analyze` - Submit a repo URL for analysis.
-- `POST /api/chat` - Ask a question about the analyzed repo.
-- `POST /api/user/signup` - User registration.
-- `POST /api/user/signin` - User login.
+- `POST /api/user/register` - User registration.
+- `POST /api/user/login` - User login (sets a session cookie).
+- `POST /api/user/logout` - User logout.
+- `GET /api/user/check-auth` - The logged-in user.
+- `GET /api/user/allprojects` - The user's analyzed repositories.
+- `POST /api/repo` - Analyze a repository: `{ "url": "github.com/owner/repo" }`.
+- `GET /api/repo/:projectId/files` - The repository's source files.
+- `POST /api/user/chat?projectId=` - Ask a question: `{ "message": "..." }`.
+- `DELETE /api/user/chat?projectId=` - Delete an analyzed repository.
 
 ## 🤝 Contributing
 

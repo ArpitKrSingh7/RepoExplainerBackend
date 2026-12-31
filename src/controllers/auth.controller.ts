@@ -6,6 +6,8 @@ import bcrypt from 'bcrypt';
 import jwt from 'jsonwebtoken';
 import config from '../config/config.js';
 
+const SESSION_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
+
 export const registerUser = async (req: Request, res: Response) => {
   try {
     const { userName, email, password } = req.body;
@@ -22,7 +24,7 @@ export const registerUser = async (req: Request, res: Response) => {
     const loweredEmail = email.trim().toLowerCase();
     const hashedPassword = await bcrypt.hash(password, 10);
     const user = await User.create({
-      userName: userName,
+      userName: userName.trim(),
       email: loweredEmail,
       password: hashedPassword,
     });
@@ -69,19 +71,19 @@ export const loginUser = async (req: Request, res: Response) => {
     }
 
     const token = jwt.sign({ id: user._id }, config.jwtkey, {
-      expiresIn: '1h',
+      expiresIn: SESSION_MS / 1000,
     });
 
     res.cookie('token', token, {
       httpOnly: true, // Prevents JavaScript access (XSS protection)
-      secure: true, // Only sends over HTTPS (set to false for localhost/dev)
+      secure: true, // HTTPS only (browsers also accept it on localhost)
       sameSite: 'none',
-      maxAge: 3600000, // 1 hour in milliseconds
+      maxAge: SESSION_MS,
     });
 
     return res.status(200).json({
       message: 'User logged in successfully',
-      token,
+      user: { userName: user.userName, email: user.email },
     });
   } catch (err) {
     console.error('Login error:', err);
@@ -112,7 +114,7 @@ export const checkAuth = async (req: Request, res: Response) => {
       isAuthenticated: true,
       user: { userName: user.userName, email: user.email },
     });
-  } catch (error) {
+  } catch {
     return res.status(500).json({ message: 'Error checking auth' });
   }
 };
@@ -122,7 +124,12 @@ export const getAllProjects = async (req: Request, res: Response) => {
     const userId = req.userID;
 
     const user = await User.findById(userId)
-      .populate('projects')
+      // The file trees can be several MB, and the project list doesn't need them.
+      .populate({
+        path: 'projects',
+        select: '-treeStructure',
+        options: { sort: { updatedAt: -1 } },
+      })
       .select('-password');
 
     if (!user) {

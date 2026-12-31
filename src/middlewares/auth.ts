@@ -35,7 +35,7 @@ export const authMiddleware = (
     } else {
       throw new Error('Token is Missing');
     }
-  } catch (err) {
+  } catch {
     return res.status(401).json({ message: 'Invalid/Expired token' });
   }
 };

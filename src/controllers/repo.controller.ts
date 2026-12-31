@@ -1,118 +1,99 @@
-// GitHub URL submission & status
 import { Response, Request } from 'express';
 import { getRepoTree, getFileContent } from '../services/github.service.js';
-import { isLogicalFile } from '../helpers/logicalFilter.js';
+import {
+  isHeroFile,
+  isLogicalFile,
+  rankFiles,
+} from '../helpers/logicalFilter.js';
+import { extractGithubInfo } from '../helpers/githubUrl.js';
+import { HttpError } from '../helpers/httpError.js';
+import { openLive } from '../helpers/live.js';
+import { findOwnProject } from '../helpers/projectAccess.js';
 import { getSummary } from '../services/ai.service.js';
 import Project from '../models/project.model.js';
 import { User } from '../models/user.model.js';
 
-const extractGithubInfo = (url: string) => {
-  const match = url.match(
-    /github\.com\/([^\/]+)\/([^\/?#]+)(?:\.git)?(?:\/|$)/,
-  );
-
-  if (match) {
-    return {
-      owner: match[1],
-      repo: match[2].replace(/\.git$/, ''),
-    };
-  }
-  return null;
-};
+const MAX_PATHS_IN_SUMMARY = 1000;
 
 export const analyzeRepo = async (req: Request, res: Response) => {
-  try {
-    const repoUrl = req.body.url;
-    if (typeof repoUrl != 'string')
-      return res.status(403).json({ message: 'URL is not string' });
+  const info =
+    typeof req.body?.url === 'string' ? extractGithubInfo(req.body.url) : null;
+  if (!info)
+    throw new HttpError(
+      400,
+      'Please paste a GitHub repository link, like github.com/owner/repo.',
+    );
+  const { owner, repo } = info;
+  const live = openLive(req, res);
 
-    const info = extractGithubInfo(repoUrl);
-    if (!info) return res.status(400).json({ error: 'Invalid GitHub URL' });
+  const existing = await Project.findOne({
+    owner,
+    repoName: repo,
+    userId: req.userID,
+  })
+    .select('-treeStructure')
+    .collation({ locale: 'en', strength: 2 }); // GitHub names ignore case
+  if (existing) return live.finish(200, existing, { project: existing });
 
-    const { owner, repo } = info;
-    console.log(`Targeting Owner: ${owner}, Repo: ${repo}`);
-
-    const existingProject = await Project.findOne({
-      owner: owner,
-      repoName: repo,
-      userId: req.userID,
-    });
-
-    if (existingProject) {
-      console.log(`Returning existing project for ${owner}/${repo}`);
-      return res.status(200).json(existingProject);
-    }
-
-    const repoTree = await getRepoTree(owner, repo);
-    if (!repoTree)
-      return res.status(402).json({ error: 'Failed getting repoTree' });
-
-    const filteredRepoTree = repoTree.filter(
-      (file: any) => file.type === 'blob' && isLogicalFile(file.path),
+  const tree = await getRepoTree(owner, repo);
+  const files = tree
+    .filter((file) => file.type === 'blob' && isLogicalFile(file.path))
+    .map(({ path, type, size }) => ({ path, type, size }));
+  if (files.length === 0)
+    throw new HttpError(
+      422,
+      `There is no source code to read in ${owner}/${repo}.`,
     );
 
-    const heroFiles = filteredRepoTree.filter((f: any) => {
-      const p = f.path.toLowerCase();
-      return p === 'readme.md' || p === 'package.json' || p === 'cargo.toml';
-    });
+  const paths = files.map((file) => file.path);
+  const heroPaths = paths.filter(isHeroFile);
+  live.send({ type: 'tree', count: paths.length, reading: heroPaths });
+  const heroContents = await Promise.all(
+    heroPaths.map(async (path) => {
+      const content = await getFileContent(owner, repo, path);
+      return `--- FILE: ${path} ---\n${content ?? '(unavailable)'}`;
+    }),
+  );
 
-    const fileContents = await Promise.all(
-      heroFiles.map(async (file: any) => {
-        const content = await getFileContent(owner, repo, file.path);
-        return `--- File: ${file.path} ---\n${content}`;
-      }),
-    );
+  if (live.signal.aborted) return;
+  live.send({ type: 'writing' });
+  const summary = await getSummary(
+    [
+      `Repository: ${owner}/${repo} (${paths.length} source files)`,
+      `File tree:\n${rankFiles(paths, MAX_PATHS_IN_SUMMARY).join('\n')}`,
+      `Key files:\n${heroContents.join('\n\n')}`,
+    ].join('\n\n'),
+    { onSwitch: () => live.send({ type: 'switch' }) },
+  );
+  if (live.signal.aborted) return; // cancelled: don't add it to the list
 
-    const fullFileContext = fileContents.join('\n\n');
-    const treeContext = filteredRepoTree.map((f: any) => f.path).join('\n');
-
-    const combinedContext = `
-    Project File Structure:
-    ${treeContext}
-
-    Key File Contents:
-    ${fullFileContext}
-    `;
-
-    const summary = await getSummary(combinedContext);
-    if (!summary)
-      return res.status(500).json({ error: 'AI Summary generation failed' });
-
-    const initialChatMessage = {
-      role: 'model',
-      content: `I've analyzed your repository! Here's a quick summary:\n\n${summary.summary}\n\n**Tech Stack:** ${summary.techStack.join(', ')}`,
-      uiComponent: 'ProjectSummaryCard',
-      uiData: summary,
-      timestamp: new Date(),
-    };
-
-    const project = await Project.create({
-      owner: owner,
-      repoName: repo,
-      githubUrl: repoUrl,
-      userId: req.userID,
-      aiAnalysis: {
-        projectName: summary.projectName,
-        summary: summary.summary,
-        techStack: summary.techStack,
-        keyFeatures: summary.keyFeatures,
-        architecture: summary.architecture,
-        complexity: summary.complexity,
+  const project = await Project.create({
+    owner,
+    repoName: repo,
+    githubUrl: `https://github.com/${owner}/${repo}`,
+    userId: req.userID,
+    aiAnalysis: summary,
+    treeStructure: files,
+    chatHistory: [
+      {
+        role: 'model',
+        content: `I've analyzed your repository! Here's a quick summary:\n\n${summary.summary}\n\n**Tech Stack:** ${summary.techStack.join(', ')}`,
+        uiComponent: 'ProjectSummaryCard',
+        uiData: summary,
+        timestamp: new Date(),
       },
-      treeStructure: repoTree,
-      chatHistory: [initialChatMessage],
-    });
+    ],
+  });
 
-    await User.findByIdAndUpdate(
-      req.userID,
-      { $push: { projects: project._id } },
-      { new: true },
-    );
+  await User.findByIdAndUpdate(req.userID, {
+    $push: { projects: project._id },
+  });
 
-    console.log(`Project ${project._id} linked to User ${req.userID}`);
+  const { treeStructure: _tree, ...response } = project.toObject();
+  return live.finish(201, response, { project: response });
+};
 
-    res.status(201).json(project);
-  } catch (err) {
-    return res.status(402).json(err);
-  }
+export const getRepoFiles = async (req: Request, res: Response) => {
+  const project = await findOwnProject(req.params.projectId, req.userID);
+  return res.json({ files: project.sourcePaths });
 };
