@@ -75,9 +75,9 @@ export async function* askBackup(
       model: config.ollamaModel,
       stream: true,
       keep_alive: '30m',
-      ...(options.responseSchema && {
-        format: toJsonSchema(options.responseSchema),
-      }),
+      format: options.responseSchema
+        ? toJsonSchema(options.responseSchema)
+        : undefined,
       options: { num_ctx: CONTEXT_TOKENS, temperature: 0.2 },
       messages: [
         { role: 'system', content: String(options.systemInstruction ?? '') },
