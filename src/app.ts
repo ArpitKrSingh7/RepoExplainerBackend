@@ -7,6 +7,9 @@ import { connectMongoDB } from './db.js';
 import repoRouter from './routes/repo.route.js';
 import cookieParse from 'cookie-parser';
 import chatRouter from './routes/chat.route.js';
+import config from './config/config.js';
+import { HttpError } from './helpers/httpError.js';
+
 const app = express();
 
 app.use(
@@ -18,13 +21,14 @@ app.use(
         'https://tambo-ai-frontend.vercel.app', // Prod
         'https://repoexplainer-app.vercel.app',
         'http://10.227.87.113:3000',
+        ...config.corsOrigins,
       ];
 
       // Allow requests with no origin (like mobile apps or curl requests)
       if (!origin || allowedOrigins.includes(origin)) {
         callback(null, true);
       } else {
-        callback(new Error('Not allowed by CORS'));
+        callback(new HttpError(403, 'Not allowed by CORS'));
       }
     },
     credentials: true, // Essential for Cookies

@@ -1,13 +1,12 @@
 import { z } from 'zod';
 import { Request, Response, NextFunction } from 'express';
 
-export function validate(schema: z.ZodObject<any, any>) {
-  return async (req: Request, res: Response, next: NextFunction) => {
-    try {
-      schema.parse(req.body);
-      next();
-    } catch (err) {
-      res.status(402).json({ message: 'Internal Server error' });
-    }
+export function validate(schema: z.ZodType) {
+  return (req: Request, res: Response, next: NextFunction) => {
+    const result = schema.safeParse(req.body);
+    if (result.success) return next();
+    return res
+      .status(400)
+      .json({ message: result.error.issues[0]?.message ?? 'Invalid input' });
   };
 }
