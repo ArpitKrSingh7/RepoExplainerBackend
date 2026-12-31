@@ -1,5 +1,12 @@
 import mongoose, { Schema, Document } from 'mongoose';
 
+/** One box of the architecture diagram. */
+export interface IArchitecturePart {
+  name: string;
+  role: string;
+  uses: string[]; // Names of the parts it calls or depends on
+}
+
 // The shape of the "Wizardry" analysis from Gemini
 export interface IAiAnalysis {
   projectName: string;
@@ -9,8 +16,10 @@ export interface IAiAnalysis {
   architecture: {
     style: string;
     explanation: string;
+    parts?: IArchitecturePart[];
   };
   complexity: string;
+  questions?: string[]; // Suggested first questions
 }
 
 // The shape of a Chat Message in history
@@ -65,8 +74,10 @@ const projectSchema = new Schema<IProject>(
       architecture: {
         style: { type: String },
         explanation: { type: String },
+        parts: [{ _id: false, name: String, role: String, uses: [String] }],
       },
       complexity: { type: String },
+      questions: [{ type: String }],
     },
 
     treeStructure: { type: Schema.Types.Mixed },

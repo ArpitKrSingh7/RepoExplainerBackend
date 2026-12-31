@@ -6,6 +6,7 @@ import {
   matchFilesByName,
   rankFiles,
 } from '../src/helpers/logicalFilter.js';
+import { cleanParts } from '../src/helpers/architecture.js';
 import { fitPrompt } from '../src/services/ollama.service.js';
 import { notebookToText } from '../src/services/github.service.js';
 
@@ -90,4 +91,20 @@ test('shortens files evenly for the backup model and keeps the question', () => 
   assert.match(text, /FILE: b\.ts ---\nshort/);
   assert.ok(text.split('a').length > 2000 && text.split('c').length > 2000);
   assert.equal(fitPrompt('small'), 'small');
+});
+
+test('keeps only links between parts that are in the diagram', () => {
+  const part = (name: string, uses: string[] = []) => ({
+    name,
+    role: '',
+    uses,
+  });
+  const parts = cleanParts([
+    part('App ', ['App', 'Router', 'Router', 'Nowhere']),
+    part('Router', ['App']),
+    part('Router'),
+    part(' '),
+  ]);
+  assert.deepEqual(parts, [part('App', ['Router']), part('Router')]);
+  assert.equal(cleanParts([...'abcdefgh'].map((n) => part(n))).length, 6);
 });

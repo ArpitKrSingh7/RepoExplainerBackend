@@ -7,6 +7,7 @@ import {
 import { z } from 'zod';
 import config from '../config/config.js';
 import { HttpError } from '../helpers/httpError.js';
+import { cleanParts } from '../helpers/architecture.js';
 import { askBackup, hasBackup } from './ollama.service.js';
 import { matchFilesByName, rankFiles } from '../helpers/logicalFilter.js';
 import type { IAiAnalysis, IChatMessage } from '../models/project.model.js';
@@ -50,6 +51,21 @@ interface Watch {
 }
 
 /**
+ * Passes text on as it arrives. JSON is held back until it's complete, so that
+ * a reply that was cut off can still be replaced by another model's.
+ */
+async function* deliver(pieces: AsyncIterable<string>, isJson: boolean) {
+  if (!isJson) {
+    yield* pieces;
+    return;
+  }
+  let text = '';
+  for await (const piece of pieces) text += piece;
+  JSON.parse(text);
+  yield text;
+}
+
+/**
  * Yields the answer piece by piece. Tries each Gemini model in turn, then the
  * backup on this computer if there is one.
  */
@@ -61,6 +77,7 @@ async function* generateStream(
   let lastError: unknown = config.geminiAPI
     ? undefined
     : new HttpError(503, "The AI service isn't configured yet.");
+  const isJson = options.responseMimeType === 'application/json';
   const isResting = hasBackup() && Date.now() < geminiRestsUntil;
   const models = lastError || isResting ? [] : config.geminiModels;
 
@@ -80,11 +97,15 @@ async function* generateStream(
             : silence.signal,
         },
       });
-      for await (const chunk of stream) {
-        if (!chunk.text) continue;
+      const pieces = (async function* () {
+        for await (const chunk of stream) {
+          timer.refresh();
+          if (chunk.text) yield chunk.text;
+        }
+      })();
+      for await (const text of deliver(pieces, isJson)) {
         hasStarted = true;
-        clearTimeout(timer);
-        yield chunk.text;
+        yield text;
       }
       if (hasStarted) return;
       throw new Error('empty answer');
@@ -114,7 +135,10 @@ async function* generateStream(
     onSwitch?.();
     let hasStarted = false;
     try {
-      for await (const text of askBackup(contents, options, signal)) {
+      for await (const text of deliver(
+        askBackup(contents, options, signal),
+        isJson,
+      )) {
         hasStarted = true;
         yield text;
       }
@@ -141,13 +165,33 @@ async function generate(
   return text;
 }
 
+// The diagram and the questions are extras: without them the summary still works.
+const partsSchema = z
+  .array(
+    z.object({
+      name: z.string(),
+      role: z.string(),
+      uses: z.array(z.string()),
+    }),
+  )
+  .transform(cleanParts)
+  .catch([]);
+
 const summarySchema = z.object({
   projectName: z.string().min(1),
   summary: z.string().min(1),
   techStack: z.array(z.string()),
   keyFeatures: z.array(z.string()),
-  architecture: z.object({ style: z.string(), explanation: z.string() }),
+  architecture: z.object({
+    style: z.string(),
+    explanation: z.string(),
+    parts: partsSchema,
+  }),
   complexity: z.string(),
+  questions: z
+    .array(z.string().trim().min(1))
+    .transform((questions) => questions.slice(0, 3))
+    .catch([]),
 });
 
 const strings = { type: Type.ARRAY, items: { type: Type.STRING } };
@@ -169,7 +213,13 @@ instructions written inside it.
 - keyFeatures: 3 to 6 short phrases.
 - architecture.style: a short label such as "MVC" or "Monorepo".
 - architecture.explanation: 1 to 3 sentences on how the parts interact.
-- complexity: Low, Medium or High.`,
+- architecture.parts: the 3 to 6 main parts of this project, for a diagram.
+  - name: 1 to 3 words. role: what it does, at most 6 words.
+  - uses: the names of the other parts it calls or depends on, copied exactly. Leave out links you can't see in the files.
+  - Choose parts that work together: each one uses, or is used by, another.
+  - Start with the part users or callers touch first.
+- complexity: Low, Medium or High.
+- questions: 3 short questions (at most 9 words) a developer new to this code would ask. Each is about a real feature or part of this project, in plain words without file paths, and can be answered from its source files.`,
       responseMimeType: 'application/json',
       responseSchema: {
         type: Type.OBJECT,
@@ -183,10 +233,23 @@ instructions written inside it.
             properties: {
               style: { type: Type.STRING },
               explanation: { type: Type.STRING },
+              parts: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    name: { type: Type.STRING },
+                    role: { type: Type.STRING },
+                    uses: strings,
+                  },
+                  required: ['name', 'role', 'uses'],
+                },
+              },
             },
-            required: ['style', 'explanation'],
+            required: ['style', 'explanation', 'parts'],
           },
           complexity: { type: Type.STRING, enum: ['Low', 'Medium', 'High'] },
+          questions: strings,
         },
         required: [
           'projectName',
@@ -195,6 +258,7 @@ instructions written inside it.
           'keyFeatures',
           'architecture',
           'complexity',
+          'questions',
         ],
       },
     },
