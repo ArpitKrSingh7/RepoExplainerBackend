@@ -7,6 +7,7 @@ import {
 import { z } from 'zod';
 import config from '../config/config.js';
 import { HttpError } from '../helpers/httpError.js';
+import { askBackup, hasBackup } from './ollama.service.js';
 import { matchFilesByName, rankFiles } from '../helpers/logicalFilter.js';
 import type { IAiAnalysis, IChatMessage } from '../models/project.model.js';
 
@@ -15,29 +16,20 @@ const ai = new GoogleGenAI({ apiKey: config.geminiAPI || 'missing' });
 const MAX_PATHS_IN_PROMPT = 1500;
 const HISTORY_MESSAGES = 8;
 
+const REST_MS = 60_000;
+
+/** After all Gemini models failed, the backup answers directly for a while. */
+let geminiRestsUntil = 0;
+
 /**
  * How long a model may stay silent before the next one is tried. The last one
- * gets more time, as there is nothing left to switch to.
+ * gets more time when there is nothing left to switch to.
  */
 const patience = (index: number) =>
-  index < config.geminiModels.length - 1 ? 12_000 : 30_000;
+  index < config.geminiModels.length - 1 || hasBackup() ? 12_000 : 30_000;
 
-const requireKey = () => {
-  if (!config.geminiAPI)
-    throw new HttpError(503, "The AI service isn't configured yet.");
-};
-
-/** Throws when trying another model can't help. */
-const noteFailure = (model: string, error: any) => {
-  const badKey = /API key|API_KEY/.test(String(error?.message));
-  if (badKey || error?.status === 401 || error?.status === 403) {
-    console.error('Gemini rejected GEMINI_API_KEY.');
-    throw new HttpError(503, 'The AI service rejected our API key.');
-  }
-  console.warn(`${model} failed:`, error?.status ?? error?.message);
-};
-
-const allModelsFailed = (error: any) => {
+const toHttpError = (error: any) => {
+  if (error instanceof HttpError) return error;
   if (error?.status === 429)
     return new HttpError(
       429,
@@ -57,44 +49,22 @@ interface Watch {
   signal?: AbortSignal;
 }
 
-/** Tries each configured model in turn and returns the first answer. */
-async function generate(
-  contents: Content[],
-  options: GenerateContentConfig,
-  { onSwitch }: Watch = {},
-): Promise<string> {
-  requireKey();
-  let lastError: unknown;
-  for (const [index, model] of config.geminiModels.entries()) {
-    if (index > 0) onSwitch?.();
-    try {
-      const response = await ai.models.generateContent({
-        model,
-        contents,
-        config: {
-          ...options,
-          abortSignal: AbortSignal.timeout(patience(index)),
-        },
-      });
-      if (response.text) return response.text;
-      throw new Error('empty answer');
-    } catch (error) {
-      lastError = error;
-      noteFailure(model, error);
-    }
-  }
-  throw allModelsFailed(lastError);
-}
-
-/** Same, but yields the answer piece by piece. */
+/**
+ * Yields the answer piece by piece. Tries each Gemini model in turn, then the
+ * backup on this computer if there is one.
+ */
 async function* generateStream(
   contents: Content[],
   options: GenerateContentConfig,
   { onSwitch, signal }: Watch = {},
 ): AsyncGenerator<string> {
-  requireKey();
-  let lastError: unknown;
-  for (const [index, model] of config.geminiModels.entries()) {
+  let lastError: unknown = config.geminiAPI
+    ? undefined
+    : new HttpError(503, "The AI service isn't configured yet.");
+  const isResting = hasBackup() && Date.now() < geminiRestsUntil;
+  const models = lastError || isResting ? [] : config.geminiModels;
+
+  for (const [index, model] of models.entries()) {
     if (index > 0) onSwitch?.();
     let hasStarted = false;
     const silence = new AbortController();
@@ -118,17 +88,57 @@ async function* generateStream(
       }
       if (hasStarted) return;
       throw new Error('empty answer');
-    } catch (error) {
+    } catch (error: any) {
       if (signal?.aborted) return;
       lastError = error;
-      noteFailure(model, error);
-      // Half an answer is already on screen: don't append another model's.
-      if (hasStarted) break;
+      console.warn(`${model} failed:`, error?.status ?? error?.message);
+      // Half an answer is already out: don't append another model's.
+      if (hasStarted) throw toHttpError(error);
+      if (
+        /API key|API_KEY/.test(String(error?.message)) ||
+        error?.status === 401 ||
+        error?.status === 403
+      ) {
+        console.error('Gemini rejected GEMINI_API_KEY.');
+        lastError = new HttpError(503, 'The AI service rejected our API key.');
+        break; // the other models use the same key
+      }
     } finally {
       clearTimeout(timer);
     }
   }
-  throw allModelsFailed(lastError);
+
+  if (hasBackup()) {
+    if (!isResting) geminiRestsUntil = Date.now() + REST_MS;
+    console.warn(`Using the backup model ${config.ollamaModel}`);
+    onSwitch?.();
+    let hasStarted = false;
+    try {
+      for await (const text of askBackup(contents, options, signal)) {
+        hasStarted = true;
+        yield text;
+      }
+      if (hasStarted) return;
+    } catch (error: any) {
+      if (signal?.aborted) return;
+      console.warn('Backup model failed:', error?.message);
+      geminiRestsUntil = 0; // give Gemini another chance next time
+      if (hasStarted) throw toHttpError(error);
+    }
+  }
+  throw toHttpError(lastError);
+}
+
+/** Same, but returns the whole answer at once. */
+async function generate(
+  contents: Content[],
+  options: GenerateContentConfig,
+  watch?: Watch,
+) {
+  let text = '';
+  for await (const piece of generateStream(contents, options, watch))
+    text += piece;
+  return text;
 }
 
 const summarySchema = z.object({

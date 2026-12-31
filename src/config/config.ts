@@ -24,6 +24,12 @@ const config = {
     'gemini-3-flash-preview',
     'gemini-flash-lite-latest',
   ]),
+  // Backup on this computer when every Gemini model fails. Off when empty.
+  ollamaModel: process.env.OLLAMA_MODEL || '',
+  ollamaUrl: (process.env.OLLAMA_URL || 'http://127.0.0.1:11434').replace(
+    /\/$/,
+    '',
+  ),
   // Extra frontend origins, on top of the ones listed in app.ts.
   corsOrigins: list(process.env.CORS_ORIGINS),
 };

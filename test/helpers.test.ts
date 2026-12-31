@@ -6,6 +6,7 @@ import {
   matchFilesByName,
   rankFiles,
 } from '../src/helpers/logicalFilter.js';
+import { fitPrompt } from '../src/services/ollama.service.js';
 import { notebookToText } from '../src/services/github.service.js';
 
 test('accepts every common form of a GitHub link', () => {
@@ -79,4 +80,14 @@ test('reads notebooks without their outputs', () => {
   );
   assert.match(text, /# Title[\s\S]*x = 1/);
   assert.doesNotMatch(text, /BIG_IMAGE/);
+});
+
+test('shortens files evenly for the backup model and keeps the question', () => {
+  const files = `Source files:\n--- FILE: a.ts ---\n${'a'.repeat(9000)}\n\n--- FILE: b.ts ---\nshort\n\n--- FILE: c.ts ---\n${'c'.repeat(9000)}`;
+  const text = fitPrompt(`${files}\n\nQuestion: why?`, 5000);
+  assert.ok(text.length <= 5000, String(text.length));
+  assert.ok(text.endsWith('\n\nQuestion: why?'));
+  assert.match(text, /FILE: b\.ts ---\nshort/);
+  assert.ok(text.split('a').length > 2000 && text.split('c').length > 2000);
+  assert.equal(fitPrompt('small'), 'small');
 });

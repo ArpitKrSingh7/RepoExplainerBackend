@@ -2,6 +2,7 @@
 import mongoose from 'mongoose';
 import { GoogleGenAI } from '@google/genai';
 import config from '../config/config.js';
+import { askBackup, hasBackup } from '../services/ollama.service.js';
 
 let failed = false;
 const check = async (
@@ -63,5 +64,23 @@ await Promise.all(
     ),
   ),
 );
+
+if (hasBackup())
+  await check(
+    `Backup model ${config.ollamaModel}`,
+    `Start Ollama, then run: ollama pull ${config.ollamaModel}`,
+    async () => {
+      const started = Date.now();
+      let text = '';
+      const question = 'Reply with the word ready.';
+      for await (const piece of askBackup(
+        [{ role: 'user', parts: [{ text: question }] }],
+        {},
+      ))
+        text += piece;
+      const seconds = ((Date.now() - started) / 1000).toFixed(1);
+      return `answered "${text.trim()}" in ${seconds}s`;
+    },
+  );
 
 process.exit(failed ? 1 : 0);
